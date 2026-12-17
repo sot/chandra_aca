@@ -347,7 +347,7 @@ def synthetic_dark_image(date, t_ccd_ref=None):
             nn += npix
 
     np.random.shuffle(dark)
-    dark.shape = (1024, 1024)
+    dark = dark.reshape((1024, 1024))
 
     if t_ccd_ref is not None:
         dark *= dark_temp_scale(-14, t_ccd_ref)

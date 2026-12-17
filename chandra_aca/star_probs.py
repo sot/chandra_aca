@@ -676,7 +676,7 @@ def grid_model_acq_prob(
             p_fail[is_1p5] = func_1p5(points[is_1p5])
         if np.any(not_1p5):
             p_fail[not_1p5] = func_no_1p5(points[not_1p5])
-        p_fail.shape = shape
+        p_fail = p_fail.reshape(shape)
 
     else:
         # Scalar case
