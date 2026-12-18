@@ -125,8 +125,8 @@ def calc_roll_pitch_yaw(yag, zag, yag_obs, zag_obs, sigma=None):
 
     one_d = yag_obs.ndim == 1
     if one_d:
-        yag_obs.shape = 1, n_stars
-        zag_obs.shape = 1, n_stars
+        yag_obs = yag_obs.reshape((1, n_stars))
+        zag_obs = zag_obs.reshape((1, n_stars))
 
     outs = []
     for yo, zo in zip(yag_obs, zag_obs, strict=False):

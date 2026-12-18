@@ -407,8 +407,8 @@ def _yagzag_to_pixels_by_inversion_newton(yang, zang, t_aca, flight):
     )
 
     if not is_scalar:
-        rows.shape = shape
-        cols.shape = shape
+        rows = rows.reshape(shape)
+        cols = cols.reshape(shape)
         return rows, cols
 
     return rows[0], cols[0]
@@ -467,8 +467,8 @@ def _poly_convert(y, z, coeffs, t_aca):
     newy = np.sum(coeffs[:, 0] * poly.transpose(), axis=-1)
     newz = np.sum(coeffs[:, 1] * poly.transpose(), axis=-1)
     if shape:
-        newy.shape = shape
-        newz.shape = shape
+        newy = newy.reshape(shape)
+        newz = newz.reshape(shape)
 
     return newy, newz
 
@@ -601,7 +601,7 @@ def _poly_convert_numba(
     shape = r.shape
     vals = _poly_convert_numba_jit(r.ravel(), c.ravel(), coeffs, t_aca)
     if shape:
-        vals.shape = shape
+        vals = vals.reshape(shape)
     else:
         vals = vals[0]
 
