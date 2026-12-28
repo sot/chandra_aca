@@ -1,9 +1,15 @@
+import astropy.units as u
 import numpy as np
 import pytest
 from cxotime import CxoTime
 
 from chandra_aca.dark_model import dark_temp_scale
-from chandra_aca.manvr_mon_images import DN_TO_ELEC, read_manvr_mon_images
+from chandra_aca.manvr_mon_images import (
+    DN_TO_ELEC,
+    EPOCH_2_START,
+    _get_epoch,
+    read_manvr_mon_images,
+)
 
 
 def test_read_manvr_mon_images_no_temperature_correction():
@@ -46,6 +52,7 @@ def test_read_manvr_mon_images_with_temperature_correction():
         "idx_manvr",
         "row0",
         "col0",
+        "epoch",
         "img_corr",
     ]
 
@@ -66,6 +73,7 @@ def test_read_manvr_mon_images_with_temperature_correction():
         "       idx_manvr   int32                                   Column     0   6434",
         "            row0   int16      (8,)                         Column     0   6434",
         "            col0   int16      (8,)                         Column     0   6434",
+        "           epoch    int8                                   Column     0   6434",
         "        img_corr float32 (8, 8, 8)         .0f             Column     0   6434",
     ]
 
@@ -152,7 +160,30 @@ def test_read_manvr_mon_images_zero_length(exact_interval):
         "       idx_manvr   int32                                   Column     0      0",
         "            row0   int16      (8,)                         Column     0      0",
         "            col0   int16      (8,)                         Column     0      0",
+        "           epoch    int8                                   Column     0      0",
         "        img_corr float32 (8, 8, 8)         .0f             Column     0      0",
     ]
 
     assert dat.info(out=None).pformat() == exp
+
+
+def test_get_epoch():
+    times = CxoTime(["2024:001", "2026:078:10:00:00", "2026:078:12:00:00"]).secs
+    assert _get_epoch(times).tolist() == [1, 1, 2]
+    assert _get_epoch(times[:2]).tolist() == [1, 1]
+    assert _get_epoch(times[2:]).tolist() == [2]
+    assert _get_epoch(np.array([])).tolist() == []
+
+
+def test_read_manvr_mon_images_require_same_row_col_spans_epochs():
+    """Interval spanning the epoch boundary keeps samples from both epochs"""
+    start = EPOCH_2_START - 2 * u.d
+    stop = EPOCH_2_START + 2 * u.d
+    dat = read_manvr_mon_images(start, stop, require_same_row_col=True)
+    dat_all = read_manvr_mon_images(start, stop, require_same_row_col=False)
+    assert set(dat["epoch"]) == {1, 2}
+    assert len(dat) == len(dat_all)
+    for epoch in (1, 2):
+        rows = dat[dat["epoch"] == epoch]
+        assert np.all(rows["row0"] == rows["row0"][0])
+        assert np.all(rows["col0"] == rows["col0"][0])

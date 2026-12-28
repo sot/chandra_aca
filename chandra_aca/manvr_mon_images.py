@@ -20,6 +20,16 @@ DN_TO_ELEC = np.float32(5.0 / 1.696)  # Convert DN (per readout) to e-/s
 BAD_PIXEL_LOW = -5  # Limit below which a pixel is considered corrupted (DN)
 BAD_PIXEL_HIGH = 30000  # Upper limit for bad pixel (DN)
 
+# Start of epoch 1 of maneuver monitor window data. The first maneuver in the archive
+# starts at 2023:295:18:34:01; this time is just before it.
+EPOCH_1_START = CxoTime("2023:295:18:00:00.000")
+
+# Boundary between epoch 1 and epoch 2 of maneuver monitor window data. A commanding
+# patch changed the monitor window row0/col0 positions between the maneuvers
+# starting at 2026:078:09:26:43 (last epoch 1) and 2026:078:13:00:45 (first epoch 2).
+# This time is a point in that gap.
+EPOCH_2_START = CxoTime("2026:078:11:00:00.000")
+
 
 class ImgStatus(enum.Enum):
     """Bit flags for image masks."""
@@ -43,6 +53,28 @@ def get_years_doys(
     while date < stop:
         yield date.date[:4], date.date[5:8]
         date += 1 * u.d
+
+
+def _get_epoch(times: np.ndarray) -> np.ndarray:
+    """Get the maneuver monitor window epoch (1 or 2) for each time.
+
+    Epoch 2 starts at ``EPOCH_2_START``; all earlier times are epoch 1. The commanded
+    monitor window positions (row0, col0) differ between epochs.
+
+    Parameters
+    ----------
+    times : np.ndarray
+        Sorted times in CXC seconds.
+
+    Returns
+    -------
+    epochs : np.ndarray[np.int8]
+        Epoch number for each time.
+    """
+    epochs = np.ones(len(times), dtype=np.int8)
+    idx_epoch_2 = np.searchsorted(times, EPOCH_2_START.secs)
+    epochs[idx_epoch_2:] = 2
+    return epochs
 
 
 def imgs_root_dir_path(data_dir: Path | str | None = None) -> Path:
@@ -88,7 +120,8 @@ def read_manvr_mon_images(  # noqa: PLR0915
         custom constraints. Default is False.
     require_same_row_col : bool, optional
         If True, only include images where all slots have the same row0 and col0
-        values across the entire time range. This uses the median values to filter.
+        values as the median values within the same epoch (epoch 2 starts at
+        ``EPOCH_2_START``).
         Default is True.
     exact_interval : bool, optional
         If True, only include images with times exactly within start and stop.
@@ -119,6 +152,7 @@ def read_manvr_mon_images(  # noqa: PLR0915
         - idx_manvr: maneuver index for each sample
         - row0: row0 position for each slot [slot]
         - col0: col0 position for each slot [slot]
+        - epoch: monitor window epoch (1 or 2) for each sample
 
     Notes
     -----
@@ -186,6 +220,7 @@ def read_manvr_mon_images(  # noqa: PLR0915
     dat["idx_manvr"] = np.concatenate(idx_manvrs_list)
     dat["row0"] = np.concatenate(row0s_list)
     dat["col0"] = np.concatenate(col0s_list)
+    dat["epoch"] = _get_epoch(dat["time"])
 
     dat["img_corr"] = dat["img_raw"] * DN_TO_ELEC
     if t_ccd_ref is not None:
@@ -221,15 +256,19 @@ def read_manvr_mon_images(  # noqa: PLR0915
         dat["idx_manvr"] -= dat["idx_manvr"][0]
 
         if require_same_row_col:
-            # Compute the median of row0 and col0 across all samples and slots
-            # then choose only rows with those values.
-            median_row0 = np.median(dat["row0"], axis=0)
-            median_col0 = np.median(dat["col0"], axis=0)
-            ok = np.all(
-                (dat["row0"] == median_row0[None, :])
-                & (dat["col0"] == median_col0[None, :]),
-                axis=1,
-            )
+            # Within each epoch compute the median of row0 and col0 across all samples
+            # for each slot, then choose only rows with those values. Monitor window
+            # positions differ between epochs so the medians must be per-epoch.
+            ok = np.zeros(len(dat), dtype=bool)
+            for epoch in np.unique(dat["epoch"]):
+                in_epoch = dat["epoch"] == epoch
+                median_row0 = np.median(dat["row0"][in_epoch], axis=0)
+                median_col0 = np.median(dat["col0"][in_epoch], axis=0)
+                ok[in_epoch] = np.all(
+                    (dat["row0"][in_epoch] == median_row0[None, :])
+                    & (dat["col0"][in_epoch] == median_col0[None, :]),
+                    axis=1,
+                )
             dat = dat[ok]
 
     # Formatting
