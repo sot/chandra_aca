@@ -203,6 +203,21 @@ def read_manvr_mon_images(  # noqa: PLR0915
                 idx_manvrs_list.append(idx_manvr + np.zeros(n_samp, dtype=np.int32))
                 idx_manvr += 1
 
+    if len(times_list) == 0:
+        # No archive files in range: use zero-length arrays with the archive dtypes and
+        # shapes so the result is an empty table with all the usual columns.
+        times_list.append(np.zeros(0, dtype=np.float64))
+        imgs_list.append(np.zeros((0, 8, 8, 8), dtype=np.int16))
+        masks_list.append(np.zeros((0, 8), dtype=np.uint8))
+        row0s_list.append(np.zeros((0, 8), dtype=np.int16))
+        col0s_list.append(np.zeros((0, 8), dtype=np.int16))
+        t_ccds_list.append(np.zeros(0, dtype=np.float64))
+        zero_offsets_list.append(np.zeros((0, 4), dtype=np.int16))
+        earth_limb_angles_list.append(np.zeros(0, dtype=np.float32))
+        moon_limb_angles_list.append(np.zeros(0, dtype=np.float32))
+        rates_list.append(np.zeros(0, dtype=np.float32))
+        idx_manvrs_list.append(np.zeros(0, dtype=np.int32))
+
     dat = apt.Table()
 
     dat["time"] = np.concatenate(times_list)
@@ -244,7 +259,10 @@ def read_manvr_mon_images(  # noqa: PLR0915
     dat["mask"][dat["bad_pixels"]] |= ImgStatus.HAS_BAD_PIX.value
 
     i0, i1 = np.searchsorted(dat["time"], [start.secs, stop.secs])
-    if not exact_interval:
+    # Expand to whole maneuvers only if there are records in the interval. With none
+    # (i0 == i1), indexing idx_manvr at i0 or i1 - 1 is out of bounds or picks an
+    # unrelated maneuver.
+    if not exact_interval and i0 < i1:
         idx_manvr0 = dat["idx_manvr"][i0]
         i0 = np.searchsorted(dat["idx_manvr"], idx_manvr0, side="left")
         idx_manvr1 = dat["idx_manvr"][i1 - 1]
@@ -424,8 +442,10 @@ def get_manvr_indices(mon_imgs: apt.Table) -> np.ndarray:
     np.ndarray
         Array of indices into mon_imgs that mark the start of each maneuver, with
         the final index being the length of mon_imgs. This is conveniently used with
-        itertools.pairwise().
+        itertools.pairwise(). For an empty table this is ``[0]`` (no maneuvers).
     """
+    if len(mon_imgs) == 0:
+        return np.array([0])
     indices_ = np.where(np.diff(mon_imgs["idx_manvr"]) != 0)[0]
     indices = np.concatenate([[0], indices_ + 1, [len(mon_imgs)]])
     return indices
